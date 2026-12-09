@@ -356,7 +356,8 @@
         "questCategory_en_US": "Chapter 4",
         "_FloorCheck": "stair_DH_CG",
         "_TARGETINFOLIST":[
-            ["Mark_auto"]
+            ["mark_auto"],
+            ["leaveDung"]
         ],
         "_EOT":[
             ["town","EOT"],
@@ -873,24 +874,6 @@
         ]
     },
 
-    "DOL_PLUS":{
-        "_TYPE":"dungeon",
-        "questName":"[矿石]光洞plus-地图全开",
-        "questName_en_US": "[Ore] Den of Light whole map",
-        "questCategory": "矿石",
-        "questCategory_en_US": "Ore",
-        "_EOT":[
-            ["town","EOT"],
-            ["L1","DOL"],
-            ["L2","DOLB1F"]
-        ],
-        "_TARGETINFOLIST":
-        [
-            ["chest_auto"],
-            ["position", "左下", [34,1078]]
-        ]
-    },
-
     "DOS":{
         "_TYPE":"dungeon",
         "questName":"[矿石]水洞(银/特/上)",
@@ -918,7 +901,7 @@
         "questCategory": "月常",
         "questCategory_en_US": "Monthly Requests",
         "_TARGETINFOLIST":[
-            ["position","右下",[555,1235]],
+            ["chest_auto"],
             ["leaveDung"]
         ],
         "_EOT":

@@ -29,27 +29,29 @@ CONFIG_VAR_LIST = [
             ["GENERAL",   "KARMA_MAINTAIN",            tk.BooleanVar, True],
             ["GENERAL",   "TASK_SPECIFIC_CONFIG",     tk.BooleanVar, False],
             ["GENERAL",   "STRATEGY",                 list         , [{
-                                                                        "group_name": _("柚子"),
+                                                                        "group_name": "柚子",
                                                                         "skill_settings": [
                                                                             {
-                                                                                "role_var": _("F 柚奈壬姬"),
-                                                                                "skill_var": _("左上技能"),
-                                                                                "target_var": _("不可用"),
+                                                                                "role_var": "F 柚奈壬姬",
+                                                                                "skill_var": "左上技能",
+                                                                                "target_var": "不可用",
                                                                                 "skill_lvl": 1
                                                                             }
                                                                         ]
                                                                     },
                                                                     {
-                                                                        "group_name": _("全自动战斗"),
+                                                                        "group_name": "全自动战斗",
                                                                         "skill_settings": []
                                                                     },]],
-            ["GENERAL",   "DEFAULT_OVERALL_STRATEGY",               tk.StringVar, _("全自动战斗")],
-            ["GENERAL",   "LANGUAGE_SCRIPT",                        tk.StringVar, "zh_CN"],
-            ["GENERAL",   "LANGUAGE_GAME",                          tk.StringVar, "en_US"],
-            ["GENERAL",   "WEBSITE_ORG_TIME",                       tk.StringVar, None],
-            ["GENERAL",   "WEBSITE_ORG_TIME_OLD",                   tk.StringVar, None],
-            ["GENERAL",   "AM_REFRESH_TIME",                        tk.StringVar, None],
-
+            ["GENERAL",   "DEFAULT_OVERALL_STRATEGY",               tk.StringVar,  "全自动战斗"],
+            ["GENERAL",   "LANGUAGE_SCRIPT",                        tk.StringVar,  "zh_CN"],
+            ["GENERAL",   "LANGUAGE_GAME",                          tk.StringVar,  "en_US"],
+            ["GENERAL",   "WEBSITE_ORG_TIME",                       tk.StringVar,  None],
+            ["GENERAL",   "WEBSITE_ORG_TIME_OLD",                   tk.StringVar,  None],
+            ["GENERAL",   "AM_REFRESH_TIME",                        tk.StringVar,  None],
+            ["GENERAL",   "GET_DAILY_SUPPLY",                       tk.BooleanVar, False],
+            ["GENERAL",   "ACTIVE_DAILY_MISSION",                   tk.BooleanVar, False],
+            
             ["TEMPLATE",   "TASK_POINT_STRATEGY",                   dict,          {}],
             ["TEMPLATE",   "QUICK_DISARM_CHEST",                    tk.BooleanVar, False],
             ["TEMPLATE",   "WHO_WILL_OPEN_IT",                      tk.IntVar,     0],
@@ -1212,10 +1214,10 @@ def Factory():
 
         # 如果不是特定任务配置，使用默认的全局策略
         if not setting.TASK_SPECIFIC_CONFIG:
-            strategy_key = setting.DEFAULT_OVERALL_STRATEGY
+            strategy_key = setting.DEFAULT_OVERALL_STRATEGY or "全自动战斗"
         else:
             overall = setting.TASK_POINT_STRATEGY.get("overall_strategy", "")
-            if overall == _("自定义任务点策略"):
+            if overall == "自定义任务点策略":
                 task_step_idx = getattr(runtimeContext, 'TASK_STEP_INDEX', 0)
                 strategy_key = setting.TASK_POINT_STRATEGY.get("task_point", {}).get(str(task_step_idx), "")
             else:
@@ -1255,6 +1257,52 @@ def Factory():
             return False
         last = runtimeContext.RESTART_EMU_TIMESTAMP
         return last is not None and (time.time() - last >= interval * 3600)
+    def GetDailyMissionReward():
+        FindCoordsOrElseExecuteFallbackAndWait("Inn",["return","leave"],1)
+        position = None
+        if pos:=CheckIf(ScreenShot(),"daily/notice_mission",[[870, 1045, 10, 10]]):
+            position = pos
+        if pos:=CheckIf(ScreenShot(),"daily/notice_mission",[[719, 1471, 10, 10]]):
+            position = pos
+
+        if position is not None:
+            FindCoordsOrElseExecuteFallbackAndWait("daily/mission",[position],1)
+            while pos:=CheckIf(ScreenShot(),"daily/notice_mission_large",[[801, 630, 17, 17]]):
+                Press(pos)
+                Sleep(3)
+                FindCoordsOrElseExecuteFallbackAndWait("daily/mission",[1,1],1)
+        FindCoordsOrElseExecuteFallbackAndWait("Inn",["return","leave"],1)
+
+    def ShouldGetDailySupply():
+        """是否到了领取补给的时间点."""
+        if not setting.GET_DAILY_SUPPLY:
+            return False
+        utc9_ts = time.time() + 9 * 3600
+        today = int(utc9_ts // 86400)
+        return getattr(ShouldGetDailySupply, "_last_day", None) != today
+    
+    def GetDailySupply():
+        def _get_daily_supply():
+            FindCoordsOrElseExecuteFallbackAndWait("Edit",["guild",[1,1]],1)
+            if pos:=CheckIf(ScreenShot(),"daily/notice",[[176, 941, 19, 19]]):
+                FindCoordsOrElseExecuteFallbackAndWait("daily/supply",[pos],1)
+                if pos1:=CheckIf(ScreenShot(),"daily/notice",[[282, 732, 19, 19]]):
+                    Press(pos1)
+                    _get_daily_supply()
+                if pos2:=CheckIf(ScreenShot(),"daily/notice",[[282, 860, 19, 19]]):
+                    Press(pos2)
+                    _get_daily_supply()
+            else:
+                logger.info(_("每日补给已领取完毕."))
+        RestartableSequenceExecution(
+            lambda: _get_daily_supply(),
+            lambda: FindCoordsOrElseExecuteFallbackAndWait("Inn",["return","leave"],1),
+            )
+        
+        utc9_ts = time.time() + 9 * 3600
+        today = int(utc9_ts // 86400)
+        ShouldGetDailySupply._last_day = today
+        
     def ShouldReassembleParty():
         """是否到了定时重置队伍的时间点."""
         if not setting.RE_ASSEMBLE_PARTY:
@@ -1549,6 +1597,7 @@ def Factory():
                             ((runtimeContext._COUNTERDUNG - 1) % (max(setting.REST_INTERVEL, 1)) == 0)  # 每隔 REST_INTERVEL 次触发
                         )
                         or ShouldReassembleParty()                          # 定时重置队伍
+                        or ShouldGetDailySupply()                           # 每日补给
                         or ShouldEmulatorRestart()                          # 定时重启模拟器
                     ):
                     FindCoordsOrElseExecuteFallbackAndWait("Inn",["return",[1,1]],1)
@@ -1579,6 +1628,7 @@ def Factory():
                             and ((runtimeContext._COUNTERDUNG-1) % (max(setting.REST_INTERVEL,1)) == 0)
                         )
                         or ShouldReassembleParty()
+                        or ShouldGetDailySupply()
                         or ShouldEmulatorRestart()
                     ):
                     Press(pos)
@@ -1635,9 +1685,9 @@ def Factory():
                 if CheckIf(screen,"ambush") or CheckIf(screen,"ignore"):
                     SaveImage(screen)
                     if not (CheckIf(screen,"ambush") and CheckIf(screen,"ignore")):
-                        logger.error(_("错误. 无法进行善恶切换. 只能匹配善恶选项其中之一. 请提交该bug, 以及log中的错误截图."))
+                        logger.error(_("错误. 无法进行善恶切换. 只能匹配善恶选项其中之一. 请确保画质设置为\"中\"(速度优先)."))
                         SaveImage(screen,prefix="善恶")
-                        raise RuntimeError
+                        raise TaskAborted
                     # KARMA_ADJUST_REMAINING 是仍需调整的善恶点数:
                     #   正数 -> 选"无视" (+1), 负数 -> 选"伏击" (-2).
                     #   到 0 即维持现状; 维持时若为 0, 先伏击(-2)并记 +2,
@@ -1765,6 +1815,10 @@ def Factory():
             ReassembleParty()
             interval = max(setting.RE_ASSEMBLE_PARTY_INTERVAL, 1)
             runtimeContext.REASSEMBLE_PARTY_PERIOD_INDEX = int(runtimeContext._TOTALTIME // (interval * 3600))
+        if ShouldGetDailySupply():
+            GetDailySupply()
+        if setting.ACTIVE_DAILY_MISSION:
+            GetDailyMissionReward()
         if not runtimeContext._MEET_CHEST_OR_COMBAT:
             logger.info(_("因为没有遇到战斗或宝箱, 跳过住宿."))
         elif not setting.ACTIVE_REST:
@@ -1898,13 +1952,18 @@ def Factory():
             Sleep(5)
             return
         def SkillLvlSelectAndDoubleCheck(skillPos,skilllvl, supportTarget):
-            skillPosDict = { _("左上技能"):[266,965],_("右上技能"):[640,965],_("左下技能"):[266,1054],_("右下技能"):[640,1054]}
+            skillPosDict = {"左上技能":[266,965],"右上技能":[640,965],"左下技能":[266,1054],"右下技能":[640,1054]}
             supportTargetDict = {"左上角色": [200,1200], "中上角色": [450,1200], "右上角色": [700,1200], "左下角色":[200,1400], "中下角色":[450,1400], "右下角色":[700,1400]}
-            
+
             # 打开详情界面
+            skillPosCoord = skillPosDict.get(skillPos)
+            if skillPosCoord is None:
+                logger.error(_("未知的技能位置: {a}, 使用自动战斗.").format(a=skillPos))
+                AutoThisChar()
+                return
             into_detail = False
             for underscore in range(3):
-                Press(skillPosDict[skillPos])
+                Press(skillPosCoord)
                 Sleep(1)
                 if CheckIf(ScreenShot(),"spellskill/skillDetail"):
                     into_detail = True
@@ -2005,7 +2064,7 @@ def Factory():
         if runtimeContext.CURRENT_STRATEGY == {}:
             logger.error(_("错误: 当前战斗策略内容为空. 使用全自动战斗."))
             aac = True
-        elif runtimeContext.CURRENT_STRATEGY.get("group_name","") ==_("全自动战斗"):
+        elif runtimeContext.CURRENT_STRATEGY.get("group_name","") == "全自动战斗":
             logger.info(_("当前战斗为\"全自动战斗\", 因此使用全自动战斗."))
             aac = True
         elif skill_settings == []:
@@ -2055,7 +2114,7 @@ def Factory():
             return
 
         # 5. 按照技能等级释放技能
-        if target_skill.get("skill_var") == _("防御"):
+        if target_skill.get("skill_var") == "防御":
             Press([513,1200])
             Sleep(0.1)
             Press([513,1200])
@@ -2305,7 +2364,7 @@ def Factory():
             targetInfoList.pop(0)
             runtimeContext.TASK_STEP_INDEX += 1
 
-            if setting.TASK_POINT_STRATEGY.get("overall_strategy", "") == _("自定义任务点策略"):
+            if setting.TASK_POINT_STRATEGY.get("overall_strategy", "") == "自定义任务点策略":
                 logger.info(f"由于面板设置, 切换到新任务点对应的策略.")
                 ReloadStrategy()
             return
@@ -2506,18 +2565,33 @@ def Factory():
                         
                         if targetInfoList[0] and ((tar:=targetInfoList[0].target) in ["chest_auto","mark_auto", "leaveDung"]):
                             lastscreen = ScreenShot()
-                            if not Press(CheckIf(lastscreen,tar,[[720,250,150,180]])):
-                                Press(CheckIf(lastscreen,"mapflag"))
-                                Press([762,346]) # 认为是没有展开菜单
+
+                            if CheckIf(lastscreen,"mapFlag") and (not CheckIf(lastscreen,"leaveDung",[[720,250,150,180]])):
+                                logger.info(_("地图已经打开."))
+                                PressReturn()
                                 Sleep(1)
                                 lastscreen = ScreenShot()
-                                if not Press(CheckIf(lastscreen,tar,[[720,250,150,180]])):
+
+                            if not CheckIf(lastscreen,"map_up_arrow",[[745, 402, 33, 30]]):
+                                logger.info("快捷菜单没有打开.")
+                                Press([762,346]) # 认为是没有展开菜单
+                                Sleep(2)
+                                lastscreen = ScreenShot()
+                                if not CheckIf(lastscreen,"map_up_arrow",[[745, 402, 33, 30]]):
                                     return None # 如果我们两次检测失败, 认为发生了异常
 
                             if tar == "chest_auto":
-                                if not CheckIf(MinusImage(lastscreen,90,90,90),"chest_auto_minus",[[811,340, 41, 30]]): # 精确匹配按钮是否可用
+                                if not CheckIf(MinusImage(lastscreen,90,90,90),"chest_auto_minus",[[811,340, 41, 30]]): # 在亮度下降90的情况下看看还能否匹配按钮. 如果按钮是灰的, 此时会不可见.
                                     logger.info('宝箱按钮不可用.')
                                     return DungeonState.Map
+
+                            if tar == "mark_auto":
+                                if not CheckIf(MinusImage(lastscreen,90,90,90),"mark_auto_minus",[[728, 323, 66, 70]]): # 在亮度下降90的情况下看看还能否匹配按钮. 如果按钮是灰的, 此时会不可见.
+                                    logger.info('自动移动按钮不可用.')
+                                    return DungeonState.Map
+
+                            Press(CheckIf(ScreenShot(),tar))
+                            Sleep(1)
                                 
                             if tar in ["mark_auto","chest_auto"]:
                                 lastscreen = ScreenShot()
@@ -2651,7 +2725,7 @@ def Factory():
             Sleep(1)
             Press(CheckIf(ScreenShot(),"bounty/CompletionReported"))
             RestartableSequenceExecution(
-                lambda:FindCoordsOrElseExecuteFallbackAndWait("bounty/cursewheel",[1,1],1)
+                lambda:FindCoordsOrElseExecuteFallbackAndWait(["guild","bounty/cursewheel"],[1,1],1)
             )
             costtime = time.time()-starttime
             runtimeContext._TOTALTIME = runtimeContext._TOTALTIME + costtime
@@ -3987,6 +4061,11 @@ def Factory():
         except StopRequested:
             # 停止信号可能从任意一层循环抛出, 在这里统一收尾.
             logger.info(_("任务已停止."))
+            if setting._FINISHINGCALLBACK:
+                setting._FINISHINGCALLBACK()
+        except TaskAborted:
+            # 可预期的错误, 具体原因已由抛出位置记录, 这里不输出调用堆栈.
+            logger.info(_("任务已中止."))
             if setting._FINISHINGCALLBACK:
                 setting._FINISHINGCALLBACK()
     return Farm
